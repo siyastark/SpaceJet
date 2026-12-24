@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#050817">
+<title>جت فضایی</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050817;color:#fff;font-family:Tahoma,Arial,sans-serif;touch-action:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;font-size:15px;font-weight:bold;pointer-events:none;text-shadow:0 2px 5px #000}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#030614bb;padding:24px}
+.panel{width:min(330px,100%);padding:26px 22px;border:1px solid #28466f;border-radius:20px;background:linear-gradient(160deg,#142544f2,#091226f5);text-align:center;box-shadow:0 12px 50px #0009}
+h1{margin:0 0 12px;font-size:27px;color:#7ee7ff}.sub{color:#b9c9df;font-size:14px;line-height:1.9;margin-bottom:18px}
+.scores{display:flex;gap:12px;margin:18px 0}.scorebox{flex:1;background:#ffffff0d;border-radius:12px;padding:12px 6px}.scorebox small{display:block;color:#a8bdd7;margin-bottom:7px}.scorebox strong{font-size:23px}
+button{border:0;border-radius:12px;padding:14px 22px;width:100%;background:linear-gradient(90deg,#14b8d4,#3979ff);color:white;font-weight:bold;font-size:17px}
+#hint{position:absolute;bottom:18px;left:0;right:0;text-align:center;color:#b9c9df88;font-size:12px;pointer-events:none}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><span>امتیاز: <b id="score">۰</b></span><span>بهترین: <b id="bestHud">۰</b></span></div>
+<div id="hint">برای حرکت، انگشتت را به چپ و راست بکش</div>
+<div id="overlay">
+ <div class="panel">
+  <h1 id="title">جت فضایی</h1>
+  <div class="sub" id="message">از برخورد با موانع فرار کن و رکوردت را بهتر کن.</div>
+  <div class="scores hidden" id="scores">
+   <div class="scorebox"><small>امتیاز شما</small><strong id="finalScore">۰</strong></div>
+   <div class="scorebox"><small>بهترین امتیاز</small><strong id="bestScore">۰</strong></div>
+  </div>
+  <button id="start">شروع بازی</button>
+ </div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1,shipX=0,shipY=0,rocks=[],stars=[],score=0,best=+(localStorage.getItem('spacejet_best')||0);
+let running=false,last=0,spawn=0,speed=210,drag=false,targetX=0;
+const fa=n=>Math.floor(n).toLocaleString('fa-IR');
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);shipY=H-86;if(!shipX)shipX=W/2;shipX=Math.max(24,Math.min(W-24,shipX));}
+addEventListener('resize',resize);resize();
+for(let i=0;i<70;i++)stars.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.7+.3,v:20+Math.random()*55});
+function drawShip(x,y){
+ ctx.save();ctx.translate(x,y);
+ ctx.shadowColor='#36dfff';ctx.shadowBlur=18;
+ ctx.fillStyle='#d9f8ff';ctx.beginPath();ctx.moveTo(0,-25);ctx.lineTo(17,18);ctx.lineTo(0,11);ctx.lineTo(-17,18);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#168bd4';ctx.beginPath();ctx.moveTo(-7,8);ctx.lineTo(-19,22);ctx.lineTo(-5,18);ctx.closePath();ctx.fill();
+ ctx.beginPath();ctx.moveTo(7,8);ctx.lineTo(19,22);ctx.lineTo(5,18);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#38dfff';ctx.beginPath();ctx.ellipse(0,-5,5,10,0,0,Math.PI*2);ctx.fill();
+ ctx.shadowBlur=0;ctx.fillStyle='#ffb347';ctx.beginPath();ctx.moveTo(-5,17);ctx.lineTo(0,30+Math.random()*7);ctx.lineTo(5,17);ctx.fill();ctx.restore();
+}
+function drawRock(o){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(o.rot);ctx.fillStyle='#8794a8';ctx.strokeStyle='#c2d0e3';ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<9;i++){let a=i*Math.PI*2/9,r=o.r*(.78+((i*17%5)/20));let x=Math.cos(a)*r,y=Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();}
+function background(dt){ctx.fillStyle='#050817';ctx.fillRect(0,0,W,H);for(const s of stars){s.y+=s.v*dt;if(s.y>H){s.y=0;s.x=Math.random()*W}ctx.fillStyle='#b9dfff';ctx.globalAlpha=.35+s.r/3;ctx.fillRect(s.x,s.y,s.r,s.r*2.5)}ctx.globalAlpha=1;}
+function frame(t){if(!running)return;let dt=Math.min((t-last)/1000||0,.04);last=t;update(dt);render();requestAnimationFrame(frame);}
+function update(dt){
+ score+=dt*10;speed=210+Math.min(score*1.6,230);spawn-=dt;
+ if(spawn<=0){let r=15+Math.random()*14;rocks.push({x:r+Math.random()*(W-2*r),y:-r,r,v:speed*(.82+Math.random()*.55),rot:Math.random()*6,spin:(Math.random()-.5)*2});spawn=Math.max(.38,1.05-score/260);}
+ for(const s of stars)s.y+=s.v*dt;
+ for(const o of rocks){o.y+=o.v*dt;o.rot+=o.spin*dt;let dx=o.x-shipX,dy=o.y-shipY;if(Math.hypot(dx,dy)<o.r+15){endGame();return;}}
+ rocks=rocks.filter(o=>o.y<H+40);
+ if(drag)shipX+=(targetX-shipX)*Math.min(1,dt*18);
+ shipX=Math.max(23,Math.min(W-23,shipX));
+ $('score').textContent=fa(score);$('bestHud').textContent=fa(best);
+}
+function render(){background(0);for(const o of rocks)drawRock(o);drawShip(shipX,shipY);}
+function start(){score=0;rocks=[];spawn=.5;speed=210;shipX=W/2;running=true;$('overlay').classList.add('hidden');$('hint').classList.remove('hidden');last=0;requestAnimationFrame(frame);}
+function endGame(){running=false;best=Math.max(best,Math.floor(score));localStorage.setItem('spacejet_best',best);$('title').textContent='پایان بازی';$('message').textContent='برای ثبت رکورد جدید دوباره تلاش کن!';$('scores').classList.remove('hidden');$('finalScore').textContent=fa(score);$('bestScore').textContent=fa(best);$('start').textContent='بازی دوباره';$('overlay').classList.remove('hidden');$('hint').classList.add('hidden');}
+function pointer(e){const rect=canvas.getBoundingClientRect();targetX=e.clientX-rect.left;drag=true;}
+canvas.addEventListener('pointerdown',e=>{if(running)pointer(e)});canvas.addEventListener('pointermove',e=>{if(running&&drag)pointer(e)});canvas.addEventListener('pointerup',()=>drag=false);canvas.addEventListener('pointercancel',()=>drag=false);
+addEventListener('keydown',e=>{if(!running)return;if(e.key==='ArrowLeft'||e.key==='a')shipX-=35;if(e.key==='ArrowRight'||e.key==='d')shipX+=35;});
+$('start').addEventListener('click',start);
+$('bestHud').textContent=fa(best);render();
+})();
+</script>
+</body></html>
